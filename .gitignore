@@ -1,0 +1,7 @@
+cuebin/*
+!cuebin/readme.txt
+work/
+debugcopies/
+venv/
+out/
+__pycache__/
