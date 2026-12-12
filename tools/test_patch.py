@@ -194,5 +194,20 @@ check('P1 strafe speed quarter', speed(0x8014a5b8, 0x800441f4, 1000), 250)
 check('P2 forward speed full', speed(0x8014a668, 0x80044194, 1000), 1000)
 check('P2 strafe speed 1/8', speed(0x8014a668, 0x800441f4, 1000), 125)
 check('other tank unchanged', speed(0x8014a700, 0x80044194, 1000), 1000)
+# BPS patch: applying it to the original Track 01 gives the built Track 01
+import hashlib
+import bps
+TRACK1 = 'CyberSled (USA) (Track 01).bin'
+patch_path = os.path.join(ROOT, 'release', 'CyberSled (USA) (Track 01) - analog controls.bps')
+original = open(os.path.join(ROOT, 'cuebin', TRACK1), 'rb').read()
+built = open(os.path.join(ROOT, 'out', TRACK1), 'rb').read()
+patched = bps.apply(original, open(patch_path, 'rb').read())
+check('BPS patch result equals out/ Track 01', hashlib.md5(patched).hexdigest(), hashlib.md5(built).hexdigest())
+try:
+    bps.apply(built, open(patch_path, 'rb').read())
+    refused = False
+except ValueError:
+    refused = True
+check('BPS patch refuses a wrong source file', refused, True)
 print('FAILURES:', fails)
 raise SystemExit(fails != 0)

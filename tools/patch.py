@@ -1,8 +1,9 @@
 """Build the dual-analog patch for CyberSled (USA).
 
-Usage: venv/bin/python tools/patch.py
-Reads cuebin/. Writes out/ (patched Track 01, hard-linked audio tracks, .cue)
-and debugcopies/ (patched executable and a listing of the new code).
+Reads cuebin/. Writes:
+  out/          the patched disc: .cue, patched Track 01, the other tracks
+  release/      a BPS patch for Track 01, for people who do not use Python
+  debugcopies/  the patched executable and a listing of the new code
 """
 import argparse
 import os
@@ -10,24 +11,23 @@ import shutil
 import struct
 import sys
 
-import capstone
-import keystone
-
+import bps
+from check_image import check
 from iso_files import Image
+from mips_asm import assemble
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 CUEBIN = os.path.join(ROOT, 'cuebin')
 OUT = os.path.join(ROOT, 'out')
+RELEASE = os.path.join(ROOT, 'release')
+BPS_NAME = 'CyberSled (USA) (Track 01) - analog controls.bps'
 DEBUG = os.path.join(ROOT, 'debugcopies')
 TRACK1 = 'CyberSled (USA) (Track 01).bin'
 EXE_NAME = '/SLUS_000.08'
 LOAD = 0x80030000        # t_addr of the exe
 
-ks = keystone.Ks(keystone.KS_ARCH_MIPS, keystone.KS_MODE_MIPS32)
-
 def asm(src, addr):
-    b, _ = ks.asm(".set noreorder\n.set noat\n" + src, addr)
-    return bytes(b)
+    return assemble(src, addr)
 
 # ---------------------------------------------------------------------------
 # Patch code.
@@ -326,13 +326,15 @@ def fix_sector(sec):
 def main():
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     src = os.path.join(CUEBIN, TRACK1)
-    if not os.path.exists(src):
-        sys.exit(f'{src} was not found. Put the disc image in cuebin/ (see cuebin/readme.txt).')
-    os.makedirs(OUT, exist_ok=True)
-    os.makedirs(DEBUG, exist_ok=True)
+    problem = check(TRACK1)
+    if problem:
+        sys.exit(f'{problem}. Put the CyberSled (USA) disc image in cuebin/ (see cuebin/readme.txt).')
+    for d in (OUT, RELEASE, DEBUG):
+        os.makedirs(d, exist_ok=True)
     exe_lba, exe_size = Image(src).find(EXE_NAME)
     with open(src, 'rb') as f:
-        img = bytearray(f.read())
+        original = f.read()
+    img = bytearray(original)
     nsec = (exe_size + 2047) // 2048
     exe = b''.join(img[(exe_lba + i) * 2352 + 24:(exe_lba + i) * 2352 + 24 + 2048] for i in range(nsec))[:exe_size]
     assert exe[:8] == b'PS-X EXE'
@@ -353,6 +355,8 @@ def main():
         print(f'patched sector {exe_lba + i}')
     with open(os.path.join(OUT, TRACK1), 'wb') as f:
         f.write(img)
+    with open(os.path.join(RELEASE, BPS_NAME), 'wb') as f:
+        f.write(bps.create(original, bytes(img)))
     for name in os.listdir(CUEBIN):
         if name.endswith('.bin') and name != TRACK1:
             dst = os.path.join(OUT, name)
@@ -362,11 +366,17 @@ def main():
                 except OSError:
                     shutil.copy(os.path.join(CUEBIN, name), dst)
     shutil.copy(os.path.join(CUEBIN, 'CyberSled (USA).cue'), OUT)
-    md = capstone.Cs(capstone.CS_ARCH_MIPS, capstone.CS_MODE_MIPS32 | capstone.CS_MODE_LITTLE_ENDIAN)
-    with open(os.path.join(DEBUG, 'cave.lst'), 'w') as f:
-        for ins in md.disasm(cave, CAVE):
-            f.write(f'{ins.address:08x}: {ins.mnemonic} {ins.op_str}\n')
-    print(f'cave: {len(cave)} of {CAVE_END - CAVE} bytes, listing in debugcopies/cave.lst')
+    print(f'cave: {len(cave)} of {CAVE_END - CAVE} bytes')
+    try:
+        import capstone
+    except ImportError:
+        print('capstone is not installed: no listing in debugcopies/cave.lst')
+    else:
+        md = capstone.Cs(capstone.CS_ARCH_MIPS, capstone.CS_MODE_MIPS32 | capstone.CS_MODE_LITTLE_ENDIAN)
+        with open(os.path.join(DEBUG, 'cave.lst'), 'w') as f:
+            for ins in md.disasm(cave, CAVE):
+                f.write(f'{ins.address:08x}: {ins.mnemonic} {ins.op_str}\n')
+    print(f'wrote out/, release/{BPS_NAME} and debugcopies/')
 
 if __name__ == '__main__':
     main()

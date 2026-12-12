@@ -20,8 +20,6 @@ The original column shows control type 0, the standard digital pad layout. The p
 
 Each hand has one machine gun button and one missile button. Use R1 and R2 to have the machine gun on the right, or L1 and L2 to have it on the left.
 
-The weapon assignment of X/Triangle and Circle/Square is inferred from the code, not observed in the game. The game reads X and Triangle while they are held, as for automatic fire, and Circle and Square only at the moment of a press.
-
 ## Important
 
 - Analog mode must be on. On a real DualShock or Dual Analog controller, press the ANALOG button so that the red LED comes on. In an emulator, set the port to an analog controller type with analog mode on. If analog mode is off, the game uses the original controls.
@@ -29,37 +27,51 @@ The weapon assignment of X/Triangle and Circle/Square is inferred from the code,
 - The patch changes the shared controller routine, so it also applies in menus while analog mode is on. In menus the left stick acts as the D-pad, R1/L2 act as X, and R2/L1 act as Circle.
 - The patch also works in 2-player mode. The controller in port 2 controls player 2 in the same way as the port 1 controller controls player 1. Analog mode must be on for each controller separately.
 - The D-pad moves at full speed, also in analog mode.
+- The current version was tested on a real PlayStation.
 
-## Requirements
+## Apply the patch without Python
 
-- Python 3 on Linux.
-- The original disc image in `cuebin/`. Read `cuebin/readme.txt` for the file names and MD5 checksums.
+The file `release/CyberSled (USA) (Track 01) - analog controls.bps` is a BPS patch for Track 01. It contains only the changed bytes, no game data.
 
-## Build the patched image
+1. Make sure that you have the correct disc image. Read `cuebin/readme.txt` for the MD5 checksums. The patcher also refuses a wrong Track 01, because the BPS file contains its CRC32 checksum.
+2. Apply the patch to `CyberSled (USA) (Track 01).bin` with one of these patchers:
+   - Rom Patcher JS (https://www.marcrobledo.com/RomPatcher.js/) in a web browser, on any operating system.
+   - Floating IPS (https://github.com/Alcaro/Flips) on Windows, macOS or Linux.
+3. Give the patched file the name `CyberSled (USA) (Track 01).bin`. Put it in a copy of the disc image directory in place of the original Track 01. Keep the `.cue` file and the other 47 tracks unchanged.
 
-1. Create the Python environment:
+The MD5 checksum of the patched Track 01 is `f00ad239b3d65b66527b8d2fd3928247`.
+
+## Build the patched image with Python
+
+You need Python 3.8 or later on Linux, macOS or Windows. The build uses no packages outside the Python standard library.
+
+In the commands below, use `python3` on Linux and macOS, and `py` on Windows.
+
+1. Put the original disc image in `cuebin/`, and make sure that it is correct:
 
    ```
-   python3 -m venv venv
-   venv/bin/pip install -r requirements.txt
+   python3 tools/check_image.py
    ```
 
 2. Build the patched image:
 
    ```
-   venv/bin/python tools/patch.py
+   python3 tools/patch.py
    ```
 
-   The script writes the patched disc to `out/`. The directory contains only the `.cue` file and the 48 `.bin` files. Track 01 contains the patched executable. The audio tracks are hard links to the files in `cuebin/`. The script also writes the patched executable (`debugcopies/SLUS_patched.exe`) and a listing of the new code (`debugcopies/cave.lst`). These files are for debugging only and are not needed to run the game.
-   The MD5 checksum of the patched Track 01 is `f00ad239b3d65b66527b8d2fd3928247`.
+   The script writes these files:
+
+   - `out/`: the patched disc, with the `.cue` file and the 48 `.bin` files. Track 01 contains the patched executable. The other tracks are hard links to the files in `cuebin/`, or copies if the file system does not support hard links.
+   - `release/`: the BPS patch.
+   - `debugcopies/`: the patched executable (`SLUS_patched.exe`) and a listing of the new code (`cave.lst`). These files are for debugging only and are not needed to run the game. The listing needs the `capstone` package (see "Tools").
 
 3. Run the test:
 
    ```
-   venv/bin/python tools/test_patch.py
+   python3 tools/test_patch.py
    ```
 
-4. Load `out/CyberSled (USA).cue` in an emulator or burn it to a disc.
+4. Load `out/CyberSled (USA).cue` in an emulator, or copy the `out/` files to your PlayStation's disc loader.
 
 The controller must be in analog mode. On a real DualShock, press the ANALOG button so that the red LED comes on. In an emulator, set port 1 (and port 2 for two players) to an analog controller type, for example "DualShock" or "Analog Controller", with analog mode on.
 
@@ -96,8 +108,11 @@ The new code uses two areas of library pad code that the game never calls:
 
 | File | Purpose |
 |---|---|
-| `tools/patch.py` | Builds the patched image in `out/` |
-| `tools/test_patch.py` | Tests the patched executable in a MIPS interpreter |
+| `tools/patch.py` | Builds the patched image in `out/` and the BPS patch in `release/` |
+| `tools/test_patch.py` | Tests the patched executable in a MIPS interpreter, and tests the BPS patch |
+| `tools/check_image.py` | Checks the disc image in `cuebin/` against `cuebin/checksums.md5` |
+| `tools/mips_asm.py` | Small MIPS assembler for the patch code |
+| `tools/bps.py` | Creates and applies BPS patches |
 | `tools/iso_files.py` | Lists the files on the disc, or extracts one |
 | `tools/disasm.py` | Disassembles the original executable |
 | `tools/find_calls.py` | Finds `jal` and `j` instructions to an address |
@@ -106,14 +121,22 @@ The new code uses two areas of library pad code that the game never calls:
 | `tools/find_andi.py` | Finds `andi` instructions with given masks, for example button tests |
 | `tools/game_exe.py` | Shared code that the analysis tools use to load the executable |
 
-Each tool shows its usage with `--help`. Examples:
+`tools/disasm.py` needs the `capstone` package. Install it in a virtual environment:
 
 ```
-venv/bin/python tools/iso_files.py
+python3 -m venv venv
+venv/bin/pip install -r requirements.txt          (Linux, macOS)
+venv\Scripts\pip install -r requirements.txt      (Windows)
+```
+
+Then run the tools with `venv/bin/python` (Linux, macOS) or `venv\Scripts\python` (Windows). Each tool shows its usage with `--help`. Examples:
+
+```
+python3 tools/iso_files.py
 venv/bin/python tools/disasm.py 80034ac8 100
-venv/bin/python tools/find_calls.py 80034ac8
-venv/bin/python tools/find_refs.py 8014a554 8014a574
-venv/bin/python tools/find_andi.py 1000 4000
+python3 tools/find_calls.py 80034ac8
+python3 tools/find_refs.py 8014a554 8014a574
+python3 tools/find_andi.py 1000 4000
 ```
 
 The analysis tools read the original executable from `work/SLUS.exe`. If that file does not exist, the tools extract it from Track 01 in `cuebin/`.

@@ -1,5 +1,6 @@
 cuebin/*
 !cuebin/readme.txt
+!cuebin/checksums.md5
 work/
 debugcopies/
 venv/
